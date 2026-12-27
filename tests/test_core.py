@@ -5,8 +5,10 @@
 
 """Test Core."""
 
+import warnings
+
 from flask import Blueprint, request, url_for
-from pytest import raises
+from pytest import raises, warns
 
 from flask_menu import Menu, current_menu
 
@@ -577,3 +579,30 @@ def test_active_checks_segment_not_prefix(app):
     with app.test_client() as c:
         c.get("/objects")
         assert current_menu.submenu("object").active is not True
+
+
+def test_duplicate_order_warning(app):
+    """Test that a warning is raised if two entries of a menu share an order."""
+    menu = app.extensions["menu"].root()
+
+    menu.submenu("settings.security").register(text="Security", order=2)
+    with warns(UserWarning, match="'security' and 'notifications'.*order \\(2\\)"):
+        menu.submenu("settings.notifications").register(text="Notifications", order=2)
+
+
+def test_no_duplicate_order_warning(app):
+    """Test the cases in which the same order is not a problem."""
+    menu = app.extensions["menu"].root()
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        # different values
+        menu.submenu("settings.a").register(text="A", order=1)
+        menu.submenu("settings.b").register(text="B", order=2)
+        # another menu
+        menu.submenu("main.a").register(text="A", order=1)
+        # the same entry registered again
+        menu.submenu("settings.a").register(text="A", order=1)
+        # no order given
+        menu.submenu("settings.c").register(text="C")
+        menu.submenu("settings.d").register(text="D")
