@@ -6,6 +6,7 @@
 """Menu."""
 
 import types
+import warnings
 from inspect import getfullargspec
 
 from flask import g, request, url_for
@@ -37,6 +38,7 @@ class MenuNode:
         self._endpoint = None
         self._text = None
         self._order = 0
+        self._has_explicit_order = False
         self._external_url = None
         self._endpoint_arguments_constructor = None
         self._dynamic_list_constructor = None
@@ -67,7 +69,7 @@ class MenuNode:
         self,
         endpoint=None,
         text=None,
-        order=0,
+        order=None,
         external_url=None,
         endpoint_arguments_constructor=None,
         dynamic_list_constructor=None,
@@ -80,13 +82,20 @@ class MenuNode:
 
         .. versionadded:: 0.6.0
            The *external_url* parameter is mutually exclusive with *endpoint*.
+
+        A warning is emitted if *order* is given and another entry in the same
+        menu was registered with the same value, since the position of the two
+        entries then depends on which one was created first.
         """
         if endpoint is not None and external_url is not None:
             raise TypeError("Exclusive arguments endpoint and external_url.")
 
         self._endpoint = endpoint
         self._text = text or self.name
-        self._order = order
+        self._order = 0 if order is None else order
+        self._has_explicit_order = order is not None
+        if self._has_explicit_order:
+            self._warn_on_duplicate_order()
         self._external_url = external_url
         self._expected_args = expected_args or []
         self._endpoint_arguments_constructor = endpoint_arguments_constructor
@@ -107,6 +116,23 @@ class MenuNode:
                 else:
                     continue
             setattr(self, key, value)
+
+    def _warn_on_duplicate_order(self):
+        """Warn if another entry in the same menu has the same explicit order."""
+        if self.parent is None:
+            return
+        for entry in self.parent._child_entries.values():
+            if (
+                entry is not self
+                and entry._has_explicit_order
+                and entry._order == self._order
+            ):
+                warnings.warn(
+                    f"Menu entries '{entry.name}' and '{self.name}' have the same "
+                    f"order ({self._order}), their relative position is not "
+                    "guaranteed.",
+                    stacklevel=3,
+                )
 
     def submenu(self, path, auto_create=True):
         """Return submenu placed at the given path in the hierarchy.
